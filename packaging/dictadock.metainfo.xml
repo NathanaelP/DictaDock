@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.NathanaelP.DictaDock</id>
+  <name>DictaDock</name>
+  <summary>Type with your voice offline</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <developer id="io.github.nathanaelp"><name>Nathanael P</name></developer>
+  <launchable type="desktop-id">io.github.NathanaelP.DictaDock.desktop</launchable>
+  <description>
+    <p>Dictate in a document using a keyboard shortcut. DictaDock runs speech recognition on the CPU using a bundled multilingual Whisper Base model.</p>
+    <p>Choose your microphone, customize shortcuts in KDE, and import faster-whisper folders or Needle Whistle speech files. Enable automatic paste with desktop permission or copy the latest transcript manually.</p>
+  </description>
+  <categories><category>Utility</category><category>Accessibility</category></categories>
+  <provides><binary>dictadock</binary></provides>
+  <content_rating type="oars-1.1"/>
+  <releases><release version="0.1.0" date="2026-12-26"/></releases>
+</component>

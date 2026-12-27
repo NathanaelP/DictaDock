@@ -1,0 +1,10 @@
+.build/
+app/base
+dist/
+__pycache__/
+*.pyc
+.venv/
+*.wav
+*.cact
+*.bin
+*.flatpak

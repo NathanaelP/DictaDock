@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=DictaDock
+GenericName=Offline Voice Typing
+Comment=Dictate text in your own language with offline speech recognition
+Exec=dictadock
+Icon=io.github.NathanaelP.DictaDock
+Terminal=false
+Categories=Utility;Accessibility;
+Keywords=Whisper;dictation;speech;microphone;voice;typing;Whistle;
+StartupNotify=true

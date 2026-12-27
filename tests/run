@@ -1,0 +1,32 @@
+#!/bin/sh
+# Run each test module side by side inside the Flatpak runtime, which has no
+# network access. Run packaging/build.py once first to fetch the packages.
+# Set DICTADOCK_WHISTLE to a Whistle .cact file to cover that format too.
+set -eu
+cd "$(dirname "$0")/.."
+speech=.build/speech
+mkdir -p "$speech"
+if command -v espeak-ng >/dev/null; then
+    espeak-ng -v en -s 140 -w "$speech/en.wav" "This is a test of the offline voice keyboard."
+    espeak-ng -v pt-br -s 140 -w "$speech/pt.wav" "O meu celular está no ônibus. Hoje é um dia maravilhoso."
+    espeak-ng -v en-us -s 150 -f tests/passage.txt -w "$speech/passage.wav"
+fi
+whistle=${DICTADOCK_WHISTLE:+$(realpath "$DICTADOCK_WHISTLE")}
+logs=$(mktemp -d)
+trap 'rm -rf "$logs"' EXIT
+pids=
+for name in ${*:-engine speech portals app}; do
+    flatpak run --filesystem="$PWD:ro" ${whistle:+--filesystem="$whistle:ro"} \
+        --env=PYTHONPATH="$PWD/.build/site:$PWD/app" --env=PYTHONDONTWRITEBYTECODE=1 \
+        --env=HF_HUB_OFFLINE=1 --env=QT_QPA_PLATFORM=offscreen --env=DICTADOCK_WHISTLE="$whistle" \
+        --command=python3 org.freedesktop.Platform//25.08 \
+        -s -m unittest -v "$PWD/tests/test_$name.py" >"$logs/$name" 2>&1 &
+    pids="$pids $!:$name"
+done
+failed=0
+for job in $pids; do
+    wait "${job%%:*}" || failed=1
+    echo "== ${job#*:}"
+    grep -vE 'Fontconfig|propagateSizeHints|systemTrayWindowChanged|support raise|D-Bus server' "$logs/${job#*:}" || true
+done
+exit $failed
