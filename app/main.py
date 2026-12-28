@@ -1,5 +1,6 @@
 """DictaDock desktop client. The UI owns the microphone and all app state."""
 import json
+import os
 from pathlib import Path
 import socket
 import shutil
@@ -256,7 +257,13 @@ class Window(QMainWindow):
             layout.addWidget(label("Automatic paste uses Ctrl+V. Keep the cursor in your document until insertion finishes."))
         else:
             layout.addWidget(label("KDE asks for keyboard and clipboard control for automatic paste. You can copy the last transcript at any time."))
-        layout.addWidget(self.startup)
+        if WINDOWS and os.environ.get("DICTADOCK_MSIX") == "1":
+            from PySide6.QtCore import QUrl
+            from PySide6.QtGui import QDesktopServices
+            layout.addWidget(button("Manage startup in Windows Settings…",
+                                    lambda: QDesktopServices.openUrl(QUrl("ms-settings:startupapps"))))
+        else:
+            layout.addWidget(self.startup)
         self.notice = label("Waiting for the desktop…", "status")
         layout.addWidget(self.notice)
         layout.addStretch()

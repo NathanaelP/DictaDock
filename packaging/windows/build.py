@@ -1,4 +1,4 @@
-"""Assemble the x64 portable app with CPython 3.13 on Windows."""
+"""Assemble portable and Store x64 builds with CPython 3.13 on Windows."""
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import xml.etree.ElementTree as ET
 from zipfile import ZipFile, ZIP_DEFLATED
 
 HERE = Path(__file__).resolve().parent
@@ -36,6 +37,30 @@ def fetch(entry):
                 raise ValueError("Checksum mismatch for " + path.name)
             part.replace(path)
     return path
+
+
+def package(bundle):
+    manifest = HERE/"AppxManifest.xml"
+    version = ET.parse(manifest).find("{*}Identity").attrib["Version"]
+    target = OUT/f"DictaDock-{version}-x64.msix"
+    shutil.copy(manifest, bundle)
+    assets = bundle/"Assets"
+    assets.mkdir()
+    site = bundle/"runtime/Lib/site-packages"
+    # Reuse the Qt renderer shipped with the staged app.
+    subprocess.run([bundle/"runtime/python.exe", HERE/"logos.py", assets], check=True)
+    for dll in (site/"PySide6").glob("msvcp140*.dll"):
+        shutil.copy(dll, bundle/"runtime")
+    for name in ("DictaDock", "DictaDockTray"):
+        defines = "/define:STORE" + (";TRAY" if name.endswith("Tray") else "")
+        subprocess.run([r"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe",
+                        "/target:winexe", "/platform:x64", defines, "/win32icon:" + str(assets/"icon.ico"),
+                        "/out:" + str(bundle/(name + ".exe")), HERE/"Launcher.cs"], check=True)
+    sdk = Path(r"C:\Program Files (x86)\Windows Kits\10\bin")
+    tool = max(sdk.glob("10.*/x64/makeappx.exe"),
+               key=lambda p: tuple(map(int, p.parents[1].name.split("."))))
+    subprocess.run([tool, "pack", "/o", "/d", bundle, "/p", target], check=True)
+    target.with_suffix(".sha256").write_text(f"{digest(target)}  {target.name}\n")
 
 
 def build():
@@ -75,6 +100,9 @@ def build():
                 if path.is_file() and "__pycache__" not in path.parts:
                     archive.write(path, path.relative_to(bundle.parent))
         (OUT/"DictaDock-Windows-x64.sha256").write_text(f"{digest(target)}  {target.name}\n")
+        for cache in bundle.rglob("__pycache__"):
+            shutil.rmtree(cache)
+        package(bundle)
 
 
 if __name__ == "__main__":

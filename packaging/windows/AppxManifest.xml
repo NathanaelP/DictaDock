@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+         xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+         xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
+         xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+         IgnorableNamespaces="uap desktop rescap">
+  <Identity Name="NaterTaters.DictaDock" Publisher="CN=9F7A893F-C138-4D03-9971-5BE2D90CF96C"
+            Version="0.1.2.0" ProcessorArchitecture="x64" />
+  <Properties>
+    <DisplayName>DictaDock</DisplayName>
+    <PublisherDisplayName>NaterTaters</PublisherDisplayName>
+    <Logo>Assets\StoreLogo.png</Logo>
+  </Properties>
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.19041.0" MaxVersionTested="10.0.26100.0"/>
+  </Dependencies>
+  <Resources><Resource Language="en-US"/></Resources>
+  <Applications>
+    <Application Id="DictaDock" Executable="DictaDock.exe" EntryPoint="Windows.FullTrustApplication">
+      <uap:VisualElements DisplayName="DictaDock" Description="Offline voice typing for Windows"
+                          BackgroundColor="transparent" Square44x44Logo="Assets\Small.png"
+                          Square150x150Logo="Assets\Medium.png"/>
+      <Extensions>
+        <desktop:Extension Category="windows.startupTask" Executable="DictaDockTray.exe"
+                           EntryPoint="Windows.FullTrustApplication">
+          <desktop:StartupTask TaskId="DictaDockLogin" Enabled="false" DisplayName="DictaDock"/>
+        </desktop:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+  <Capabilities>
+    <rescap:Capability Name="runFullTrust"/>
+    <DeviceCapability Name="microphone"/>
+  </Capabilities>
+</Package>
