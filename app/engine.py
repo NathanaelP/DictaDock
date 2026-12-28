@@ -11,7 +11,10 @@ import uuid
 RATE = 16000
 CHUNK = 28 * RATE
 BASE = Path(__file__).resolve().parent / "base"
-MODELS = Path(os.environ.get("XDG_DATA_HOME", Path.home()/".local/share")) / "dictadock/models"
+if sys.platform == "win32":
+    MODELS = Path(os.environ["LOCALAPPDATA"]) / "DictaDock/models"
+else:
+    MODELS = Path(os.environ.get("XDG_DATA_HOME", Path.home()/".local/share")) / "dictadock/models"
 WHISTLE_LANGS = ["en", "de", "fr", "es", "it", "nl", "pl"]
 FILES = ("model.bin", "config.json", "tokenizer.json", "vocabulary.txt",
          "vocabulary.json", "preprocessor_config.json")
@@ -61,7 +64,8 @@ class Whistle:
 
     def __init__(self, path):
         import needle
-        self.lib = lib = ct.CDLL(str(Path(next(iter(needle.__path__))) / "libneedle3.so"))
+        library = "libneedle3.dll" if sys.platform == "win32" else "libneedle3.so"
+        self.lib = lib = ct.CDLL(str(Path(next(iter(needle.__path__))) / library))
         lib.needle_last_error.restype = ct.c_char_p
         lib.needle_load.argtypes = [ct.c_char_p, ct.c_ulonglong]
         lib.needle_transcribe.argtypes = [ct.c_void_p, ct.c_int, ct.c_char_p,

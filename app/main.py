@@ -1,5 +1,4 @@
 """DictaDock desktop client. The UI owns the microphone and all app state."""
-import fcntl
 import json
 from pathlib import Path
 import socket
@@ -16,7 +15,12 @@ from PySide6.QtWidgets import (
 )
 from engine import MODELS, BASE
 from recorder import Recorder, devices
-from portals import Desktop, KEYS
+WINDOWS = sys.platform == "win32"
+if WINDOWS:
+    from windows_desktop import Desktop, KEYS, run_single
+else:
+    import fcntl
+    from portals import Desktop, KEYS
 
 APP_ID = "io.github.NathanaelP.DictaDock"
 ROOT = Path(__file__).resolve().parent
@@ -248,7 +252,10 @@ class Window(QMainWindow):
         self.startup.setChecked(self.settings.value("startup", False, bool))
         self.startup.clicked.connect(lambda enabled: self.desktop.submit(self.desktop.background(enabled)))
         layout.addWidget(self.automatic)
-        layout.addWidget(label("KDE asks for keyboard and clipboard control for automatic paste. You can copy the last transcript at any time."))
+        if WINDOWS:
+            layout.addWidget(label("Automatic paste uses Ctrl+V. Keep the cursor in your document until insertion finishes."))
+        else:
+            layout.addWidget(label("KDE asks for keyboard and clipboard control for automatic paste. You can copy the last transcript at any time."))
         layout.addWidget(self.startup)
         self.notice = label("Waiting for the desktop…", "status")
         layout.addWidget(self.notice)
@@ -400,6 +407,9 @@ class Window(QMainWindow):
         self.load_models(self.settings.value("model", "base"))
 
     def configure_keys(self):
+        if WINDOWS:
+            self.desktop.configure(self)
+            return
         self.notice.setText("Choose an unused key in KDE. Check that Toggle dictation has a binding.")
         self.desktop.submit(self.desktop.bind(True))
 
@@ -433,7 +443,7 @@ class Window(QMainWindow):
     def permission(self, enabled):
         self.automatic.setEnabled(False)
         self.setup.setEnabled(False)
-        self.notice.setText("Waiting for KDE…")
+        self.notice.setText("Waiting for the desktop…")
         if not enabled:
             self.enabled_paste = False
             self.settings.setValue("paste", False)
@@ -447,9 +457,9 @@ class Window(QMainWindow):
                 w.setEnabled(True)
             self.notice.setText("Ready for desktop setup.")
             self.key_hint()
-            if self.settings.value("bound", False, bool):
+            if self.settings.value("bound", WINDOWS, bool):
                 self.desktop.submit(self.desktop.bind())
-            if self.settings.value("paste", False, bool):
+            if self.settings.value("paste", WINDOWS, bool):
                 self.permission(True)
         elif kind == "shortcuts":
             self.bound = data
@@ -458,7 +468,7 @@ class Window(QMainWindow):
             self.keys.setText("\n".join(f"{desc}    {data.get(key) or 'Unassigned'}"
                                          for key, (desc, _) in KEYS.items()))
             self.configure.setText("Change shortcuts…" if data else "Set up global shortcuts…")
-            self.notice.setText("Assign the keys marked Unassigned in KDE." if any(not data.get(k) for k in KEYS) else "Shortcuts ready.")
+            self.notice.setText("Assign the keys marked Unassigned in Settings." if any(not data.get(k) for k in KEYS) else "Shortcuts ready.")
             self.key_hint()
         elif kind == "shortcuts_lost":
             # Keep "bound" saved so the next launch registers the keys again.
@@ -585,7 +595,8 @@ class Window(QMainWindow):
             self.rec.change("working")
             self.feedback.setText("Checking model locally…")
         cmd = "test" if action == "select" else action
-        self.job.start(sys.executable, [str(ROOT/"engine.py"), cmd, str(path), *args])
+        executable = str(Path(sys.executable).with_name("python.exe")) if WINDOWS else sys.executable
+        self.job.start(executable, [str(ROOT/"engine.py"), cmd, str(path), *args])
 
     def cleanup(self):
         if self.audio_path:
@@ -678,6 +689,8 @@ def main():
     app.setApplicationName(TITLE)
     app.setDesktopFileName(APP_ID)
     app.setQuitOnLastWindowClosed(False)
+    if WINDOWS:
+        return run_single(app, APP_ID, Window, discard_partial_imports)
     runtime = Path(QStandardPaths.writableLocation(QStandardPaths.RuntimeLocation))
     lock = claim(runtime)
     address = str(runtime / APP_ID)
