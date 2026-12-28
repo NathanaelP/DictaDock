@@ -145,6 +145,7 @@ class Window(QMainWindow):
         self.make_tray()
         self.load_models(self.settings.value("model", "base"))
         self.state("idle")
+        self.key_hint()
         if offline:
             self.mic.addItem("System default", "")
         else:
@@ -172,12 +173,15 @@ class Window(QMainWindow):
         self.meter.setFixedHeight(9)
         self.meter.setAccessibleName("Microphone level")
         box.addLayout(row(self.elapsed, self.meter))
-        self.record = button("Start recording", self.toggle, "primary")
+        self.record = button("Start recording", lambda: self.toggle("window"), "primary")
         self.cancel = button("Cancel", self.abort)
         box.addLayout(row(self.record, self.cancel))
         self.hint = label("Set up a global shortcut in Settings to dictate in other apps.")
         box.addWidget(self.hint)
         layout.addWidget(card)
+        self.setup = button("Enable automatic paste…", self.setup_paste)
+        self.setup.setEnabled(False)
+        layout.addWidget(self.setup)
         self.current = label("")
         layout.addWidget(self.current)
         self.output = QPlainTextEdit()
@@ -234,7 +238,7 @@ class Window(QMainWindow):
         form.addRow("Language", self.language)
         form.addRow("Recording", self.mode)
         layout.addLayout(form)
-        self.keys = label("Toggle   Meta+Shift+D     •     Hold   Meta+Shift+V\nCancel   Meta+Shift+X")
+        self.keys = label("No global shortcut connected yet.")
         layout.addWidget(self.keys)
         self.configure = button("Set up global shortcuts…", self.configure_keys)
         layout.addWidget(self.configure)
@@ -257,7 +261,7 @@ class Window(QMainWindow):
         self.tray = QSystemTrayIcon(self.windowIcon(), self)
         self.menu = QMenu()
         self.menu.addAction("Open DictaDock", self.present)
-        self.tray_toggle = self.menu.addAction("Start recording", self.toggle)
+        self.tray_toggle = self.menu.addAction("Start recording", lambda: self.toggle("tray"))
         self.tray_cancel = self.menu.addAction("Cancel", self.abort)
         self.menu.addSeparator()
         self.menu.addAction("Quit", self.quit)
@@ -396,26 +400,45 @@ class Window(QMainWindow):
         self.load_models(self.settings.value("model", "base"))
 
     def configure_keys(self):
-        self.notice.setText("Choose your shortcuts in KDE’s dialog.")
+        self.notice.setText("Choose an unused key in KDE. Check that Toggle dictation has a binding.")
         self.desktop.submit(self.desktop.bind(True))
 
     def mode_changed(self):
         self.settings.setValue("mode", self.mode.currentData())
         self.key_hint()
 
-    def key_hint(self):
-        trigger = self.bound.get(self.mode.currentData())
-        if trigger:
-            self.hint.setText(("Hold " if self.mode.currentData()=="hold" else "Press twice to dictate · ") + trigger)
+    def setup_paste(self):
+        self.tabs.setCurrentIndex(2)
+        if not self.enabled_paste:
+            self.permission(True)
         else:
-            self.hint.setText("Set up a global shortcut in Settings to dictate in other apps.")
+            self.configure_keys()
+
+    def key_hint(self):
+        assigned = self.bound.get(self.mode.currentData())
+        self.setup.setVisible(not self.enabled_paste or not assigned)
+        self.setup.setEnabled(self.automatic.isEnabled() and self.rec.state == "idle")
+        self.setup.setText("Enable automatic paste…" if not self.enabled_paste else "Assign a dictation shortcut…")
+        if not self.enabled_paste:
+            self.hint.setText("Manual copy is on. Enable automatic paste to dictate directly into another app.")
+            return
+        if assigned:
+            if self.mode.currentData() == "hold":
+                self.hint.setText(f"Hold {assigned} to talk. Release to paste.")
+            else:
+                self.hint.setText(f"Press {assigned} to start, then press it again to paste.")
+        else:
+            self.hint.setText("Use Stop and paste to return to your document, or assign a shortcut.")
 
     def permission(self, enabled):
         self.automatic.setEnabled(False)
+        self.setup.setEnabled(False)
         self.notice.setText("Waiting for KDE…")
-        self.settings.setValue("paste", enabled)
         if not enabled:
+            self.enabled_paste = False
+            self.settings.setValue("paste", False)
             self.settings.remove("paste_token")
+            self.settings.sync()
         self.desktop.submit(self.desktop.access(enabled, self.settings.value("paste_token", "")))
 
     def portal_event(self, kind, data):
@@ -423,6 +446,7 @@ class Window(QMainWindow):
             for w in (self.configure, self.automatic, self.startup):
                 w.setEnabled(True)
             self.notice.setText("Ready for desktop setup.")
+            self.key_hint()
             if self.settings.value("bound", False, bool):
                 self.desktop.submit(self.desktop.bind())
             if self.settings.value("paste", False, bool):
@@ -430,10 +454,11 @@ class Window(QMainWindow):
         elif kind == "shortcuts":
             self.bound = data
             self.settings.setValue("bound", bool(data))
+            self.settings.sync()
             self.keys.setText("\n".join(f"{desc}    {data.get(key) or 'Unassigned'}"
                                          for key, (desc, _) in KEYS.items()))
             self.configure.setText("Change shortcuts…" if data else "Set up global shortcuts…")
-            self.notice.setText("Check unassigned keys for conflicts." if any(not data.get(k) for k in KEYS) else "Shortcuts ready.")
+            self.notice.setText("Assign the keys marked Unassigned in KDE." if any(not data.get(k) for k in KEYS) else "Shortcuts ready.")
             self.key_hint()
         elif kind == "shortcuts_lost":
             # Keep "bound" saved so the next launch registers the keys again.
@@ -447,15 +472,22 @@ class Window(QMainWindow):
             self.settings.remove("paste_token")
         elif kind == "token":
             self.settings.setValue("paste_token", data)
+            self.settings.sync()
         elif kind == "startup":
             self.startup.setChecked(data)
             self.settings.setValue("startup", data)
             self.notice.setText("Login preference saved.")
         elif kind == "access":
             self.enabled_paste = data
+            if data:
+                self.settings.setValue("paste", True)
+            self.settings.sync()
             self.automatic.setChecked(data)
             self.automatic.setEnabled(True)
             self.notice.setText("Automatic paste enabled." if data else "Manual copy enabled.")
+            self.key_hint()
+            if data and not self.bound.get(self.mode.currentData()):
+                self.notice.setText("Automatic paste enabled. Assign a shortcut above or use Stop and paste.")
         elif kind == "error":
             self.startup.setChecked(self.settings.value("startup", False, bool))
             self.notice.setText(data)
@@ -481,6 +513,8 @@ class Window(QMainWindow):
 
     def toggle(self, origin="manual"):
         if self.rec.state == "recording":
+            if self.enabled_paste and self.isActiveWindow() and origin == "window":
+                self.showMinimized()
             self.rec.stop()
         elif self.rec.state == "idle":
             self.recording_key = origin
@@ -508,7 +542,8 @@ class Window(QMainWindow):
         self.record.setObjectName("stop" if live else "primary")
         self.record.style().unpolish(self.record)
         self.record.style().polish(self.record)
-        self.record.setText("Stop recording" if live else "Start recording")
+        self.setup.setEnabled(ready and self.automatic.isEnabled())
+        self.record.setText(("Stop and paste" if self.enabled_paste else "Stop recording") if live else "Start recording")
         self.tray_toggle.setText(self.record.text())
         for w in (self.record, self.tray_toggle):
             w.setEnabled(ready or live)
@@ -519,6 +554,8 @@ class Window(QMainWindow):
         if live:
             self.elapsed.setText("00:00")
             self.key_hint()
+            if self.enabled_paste and self.recording_key == "window":
+                self.hint.setText("Stop and paste minimizes DictaDock. Keep the cursor in your document.")
             self.tray.showMessage(TITLE, "Recording • " + self.hint.text(), self.windowIcon(), 2000)
         if not live:
             self.meter.setValue(0)
@@ -589,14 +626,21 @@ class Window(QMainWindow):
             self.problem("No speech detected.")
         else:
             self.output.setPlainText(data)
-            if self.enabled_paste and self.recording_key in ("toggle", "hold") and not self.isActiveWindow():
+            if self.enabled_paste and not self.isActiveWindow() and not QApplication.activeModalWidget():
                 self.pasting = True
                 self.rec.change("pasting")
                 self.desktop.submit(self.desktop.paste(data))
             else:
-                self.hint.setText("Transcript ready. Choose Copy to paste it into a document.")
+                if self.enabled_paste:
+                    self.hint.setText("DictaDock has focus. Use Copy or dictate with your cursor in a document.")
+                else:
+                    self.hint.setText("Manual copy is on. Enable automatic paste above or choose Copy.")
                 self.tabs.setCurrentIndex(0)
-                self.present()
+                if self.recording_key in ("toggle", "hold", "tray") and not self.isActiveWindow():
+                    self.tray.showMessage(TITLE, "Transcript ready in DictaDock. Automatic paste is off.",
+                                          self.windowIcon(), 4000)
+                else:
+                    self.present()
 
     def copy_text(self):
         QApplication.clipboard().setText(self.output.toPlainText())

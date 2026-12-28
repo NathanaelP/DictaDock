@@ -11,10 +11,10 @@ early release for x86-64.
 
 ## Install
 
-Build the bundle (see below) or get `DictaDock-0.1.0-x86_64.flatpak`, then:
+Build the bundle (see below) or get `DictaDock-0.1.1-x86_64.flatpak`, then:
 
 ```sh
-flatpak install --user DictaDock-0.1.0-x86_64.flatpak
+flatpak install --user DictaDock-0.1.1-x86_64.flatpak
 flatpak run io.github.NathanaelP.DictaDock
 ```
 
@@ -26,20 +26,20 @@ flatpak uninstall --user --delete-data io.github.NathanaelP.DictaDock
 
 ## First use
 
-1. Open **Settings** and choose **Set up global shortcuts…**. KDE shows its own
-   dialog, where you can change any key. The suggestions are:
-
-   | Action | Shortcut |
-   | --- | --- |
-   | Start and stop | Meta+Shift+D |
-   | Hold to talk | Meta+Shift+V |
-   | Cancel | Meta+Shift+X |
-
-   If another app already uses a key, KDE leaves it unassigned and DictaDock says so.
-2. Turn on **Automatically paste into the focused app** and allow keyboard and
-   clipboard control when KDE asks. DictaDock remembers the permission for next
-   time. Without it, copy each transcript from the window.
-3. Pick a microphone and language.
+1. On **Dictation**, click **Enable automatic paste…**. KDE will ask to allow
+   keyboard and clipboard control. Approve the request to use automatic paste.
+   The Settings checkbox shows whether the session is active.
+2. Choose **Set up global shortcuts…** or **Change shortcuts…** in Settings.
+   Assign **Toggle dictation** to a free shortcut, for example Meta+Shift+F8.
+   Check that KDE shows the actual binding. Meta+Shift+D may already belong to
+   Voice Keyboard. Hold mode uses **Hold to talk** instead of the toggle key.
+3. Put your cursor in Kate, Writer or a document in the browser. Press the assigned
+   shortcut, speak, then press it again. Leave the cursor in place until the words appear.
+   With **Hold to talk**, release the key to finish.
+4. To use the window, focus your document first and open DictaDock. Click
+   **Start recording**, speak and click **Stop and paste**. DictaDock minimizes.
+   Keep the destination document focused through transcription. The tray menu also
+   supports starting and stopping. Without permission use **Copy** and Ctrl+V.
 
 Closing the window keeps the shortcuts working from the system tray. While you
 record, the tray icon shows the microphone level and its tooltip shows the time.

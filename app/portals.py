@@ -64,6 +64,7 @@ class Desktop(QObject):
         self.payload = {}
         self.sending = False
         self.generation = 0
+        self.delivery = None
         self.thread = threading.Thread(target=self._run, daemon=True)
 
     def _run(self):
@@ -173,9 +174,15 @@ class Desktop(QObject):
                        for key, (desc, trigger) in KEYS.items()]
             result = await self.request(SHORT, "BindShortcuts", "oa(sa{sv})s", [session, entries, ""])
             self.shortcuts = session
-            self.display_keys(value(result, "shortcuts", []))
+            keys = value(result, "shortcuts", [])
+            self.display_keys(keys)
+            # KDE may already know the actions but have no active assignments.
+            # BindShortcuts then succeeds silently without opening the editor.
+            if configure and not any(value(props, "trigger_description") for _, props in keys):
+                await self.call(SHORT, "ConfigureShortcuts", "osa{sv}", [session, "", {}])
         except Exception:
-            await self.close_session(session)
+            if self.shortcuts != session:
+                await self.close_session(session)
             raise
 
     async def background(self, enabled):
@@ -224,6 +231,7 @@ class Desktop(QObject):
 
     async def transfer(self, session, mime, serial):
         data = self.payload.get(mime)
+        delivery = self.delivery
         success = False
         try:
             if data is not None:
@@ -233,6 +241,8 @@ class Desktop(QObject):
                 success = True
         finally:
             await self.call(CLIP, "SelectionWriteDone", "oub", [session, serial, success])
+            if success and delivery and mime in TEXT:
+                delivery.set()
 
     async def snapshot(self):
         if self.owned:
@@ -266,8 +276,13 @@ class Desktop(QObject):
     async def select(self, payload):
         self.payload = payload
         self.owned = True
-        await self.call(CLIP, "SetSelection", "oa{sv}",
-                        [self.remote, options(mime_types=list(payload))])
+        try:
+            await self.call(CLIP, "SetSelection", "oa{sv}",
+                            [self.remote, options(mime_types=list(payload))])
+        except Exception:
+            self.owned = False
+            self.payload = {}
+            raise
 
     async def paste(self, text):
         if self.sending or not self.remote:
@@ -279,11 +294,14 @@ class Desktop(QObject):
             backup = await self.snapshot()
             if self.generation != generation or not self.remote:
                 raise RuntimeError("Clipboard changed. Use Copy.")
-            await self.select({mime: text.encode() for mime in TEXT})
+            encoded = text.encode()
+            await self.select({mime: encoded for mime in TEXT})
             try:
                 await asyncio.sleep(0.12)
-                if not self.owned:
+                if not self.owned or self.generation != generation or not self.remote:
                     raise RuntimeError("Clipboard changed. Use Copy.")
+                # Ignore clipboard manager reads that happened before Ctrl+V.
+                self.delivery = asyncio.Event()
                 # Linux input keycodes for Left Control and V.
                 pressed = []
                 try:
@@ -296,12 +314,17 @@ class Desktop(QObject):
                         with suppress(Exception):
                             await self.call(REMOTE, "NotifyKeyboardKeycode", "oa{sv}iu",
                                             [self.remote, {}, key, 0])
-                await asyncio.sleep(1.5)
+                try:
+                    await asyncio.wait_for(self.delivery.wait(), timeout=2.5)
+                except TimeoutError:
+                    raise RuntimeError("The editor did not request the transcript. Check the cursor and press Copy.") from None
+                await asyncio.sleep(0.35)
             finally:
+                self.delivery = None
                 if self.owned and backup and self.generation == generation:
                     await self.select(backup)
             self.event.emit("pasted", "Paste sent • Copy is available below.")
         except Exception as error:
-            self.event.emit("fallback", f"Use Copy. {error}")
+            self.event.emit("fallback", f"Automatic paste failed. {error}")
         finally:
             self.sending = False

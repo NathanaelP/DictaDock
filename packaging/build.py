@@ -83,7 +83,7 @@ def export(work, tree):
             "--canonical-permissions", "--keep-metadata=xa.metadata", "--keep-metadata=xa.ref",
             "--tree=ref="+ref, "--tree=dir="+str(overlay), "--subject=DictaDock desktop icon")
         run("flatpak", "build-update-repo", "--no-update-appstream", work/"repo")
-    name = "DictaDock-0.1.0-x86_64.flatpak"
+    name = "DictaDock-0.1.1-x86_64.flatpak"
     run("flatpak", "build-bundle", "--runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo",
         work/"repo", work/name, APP, "stable")
     OUT.mkdir(exist_ok=True)

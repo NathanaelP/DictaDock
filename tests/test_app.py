@@ -64,6 +64,47 @@ class App(unittest.TestCase):
         self.assertEqual(self.sent, ["paste"])
         self.assertEqual(self.captures(), [])
 
+    def finish_text(self, active=False):
+        self.window.job_kind = "transcribe"
+        with mock.patch.object(self.window, "isActiveWindow", return_value=active), \
+             mock.patch.object(self.window.job, "readAllStandardOutput", return_value=b'{"result":"hello"}'):
+            self.window.done(0)
+
+    def test_button_and_tray_can_paste_into_a_document(self):
+        self.window.portal_event("access", True)
+        for origin in ("window", "tray"):
+            self.window.recording_key = origin
+            self.finish_text()
+            self.assertEqual(self.sent.pop(), "paste")
+            self.window.portal_event("pasted", "Sent")
+
+    def test_do_not_send_keys_to_dictadock(self):
+        self.window.enabled_paste = True
+        self.window.recording_key = "toggle"
+        self.finish_text(active=True)
+        self.assertEqual(self.sent, [])
+        self.assertIn("focus", self.window.hint.text())
+
+    def test_setup_shows_unassigned_key_and_asks_for_permission(self):
+        self.window.portal_event("connected", True)
+        self.window.portal_event("shortcuts", {"toggle": ""})
+        self.assertFalse(self.window.setup.isHidden())
+        self.window.setup.click()
+        self.assertEqual(self.sent, ["access"])
+        self.window.portal_event("access", True)
+        self.assertFalse(self.window.setup.isHidden())
+        self.window.portal_event("shortcuts", {"toggle": "Meta+Shift+F8"})
+        self.assertTrue(self.window.setup.isHidden())
+        self.assertIn("Meta+Shift+F8", self.window.hint.text())
+
+    def test_manual_mode_does_not_take_focus_from_editor(self):
+        self.window.recording_key = "tray"
+        with mock.patch.object(self.window, "present") as show:
+            self.finish_text()
+        show.assert_not_called()
+        self.assertEqual(self.sent, [])
+        self.assertTrue(self.window.copy.isEnabled())
+
     def test_failed_paste_shows_the_transcript(self):
         self.window.output.setPlainText("words")
         self.window.portal_event("fallback", "Use Copy.")
@@ -111,6 +152,7 @@ class App(unittest.TestCase):
         self.assertEqual(self.sent, [])
         self.window.permission(True)
         self.window.portal_event("token", "abc")
+        self.window.portal_event("access", True)
         with mock.patch.object(self.window.desktop, "access", new_callable=mock.Mock) as access:
             self.window.desktop.submit = lambda task: None
             self.window.portal_event("connected", True)

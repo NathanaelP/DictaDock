@@ -42,11 +42,25 @@ class Fake(portals.Desktop):
             os.write(write, self.clipboard[args[1]])
             os.close(write)
             return SimpleNamespace(unix_fds=[read], body=[0])
+        if method == "NotifyKeyboardKeycode" and args[2:] == [47, 1]:
+            self.delivery.set()
         if method == "SetSelection":
             self.selections.append(dict(self.payload))
 
     def named(self, name):
         return [args for method, args in self.calls if method == name]
+
+
+class Shortcuts(unittest.IsolatedAsyncioTestCase):
+    async def test_explicit_setup_opens_editor_if_kde_left_every_key_blank(self):
+        desktop = Fake()
+        await desktop.bind(True)
+        self.assertEqual(desktop.named("ConfigureShortcuts"), [["/session", "", {}]])
+
+    async def test_background_reconnect_never_opens_settings(self):
+        desktop = Fake()
+        await desktop.bind()
+        self.assertFalse(desktop.named("ConfigureShortcuts"))
 
 
 class Access(unittest.IsolatedAsyncioTestCase):
@@ -112,6 +126,15 @@ class Paste(unittest.IsolatedAsyncioTestCase):
         await desktop.paste("text")
         self.assertEqual([args[2:] for args in desktop.named("NotifyKeyboardKeycode")][-2:],
                          [[47, 0], [29, 0]])
+        self.assertEqual(desktop.events[-1][0], "fallback")
+        self.assertEqual(desktop.selections[-1], {"text/plain": b"before"})
+
+    async def test_unrequested_text_is_reported_as_a_failed_paste(self):
+        desktop = Fake({"text/plain": b"before"})
+        desktop.remote = "/session"
+        with mock.patch.object(portals.asyncio.Event, "set"), \
+             mock.patch.object(portals.asyncio.Event, "wait", side_effect=TimeoutError):
+            await desktop.paste("text")
         self.assertEqual(desktop.events[-1][0], "fallback")
         self.assertEqual(desktop.selections[-1], {"text/plain": b"before"})
 
