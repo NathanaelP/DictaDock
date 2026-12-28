@@ -4,12 +4,16 @@ import math
 import json
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 from PySide6.QtCore import QObject, QProcess, QTimer, Signal, QStandardPaths
 
 
 def devices():
+    if sys.platform == "win32":
+        from windows_audio import inputs
+        return inputs()
     choices = [("System default", "")]
     try:
         result = subprocess.run(["pactl", "-f", "json", "list", "sources"],
@@ -38,7 +42,8 @@ class Recorder(QObject):
         self.timer = QTimer(self, interval=100)
         self.timer.timeout.connect(self.tick)
         self.peak = 0
-        directory = Path(QStandardPaths.writableLocation(QStandardPaths.RuntimeLocation)) / "dictadock"
+        location = QStandardPaths.AppLocalDataLocation if sys.platform == "win32" else QStandardPaths.RuntimeLocation
+        directory = Path(QStandardPaths.writableLocation(location)) / "dictadock"
         directory.mkdir(mode=0o700, parents=True, exist_ok=True)
         # The app owns a single-instance lock before constructing the recorder.
         for stale in directory.glob("capture-*.pcm"):
@@ -66,7 +71,11 @@ class Recorder(QObject):
                 "--latency-msec=80", "--client-name=DictaDock"]
         if microphone:
             args.append("--device=" + microphone)
-        self.proc.start("parec", args)
+        if sys.platform == "win32":
+            worker = Path(__file__).with_name("windows_audio.py")
+            self.proc.start(str(Path(sys.executable).with_name("python.exe")), [str(worker), microphone or ""])
+        else:
+            self.proc.start("parec", args)
         self.timer.start()
 
     def samples(self):
@@ -91,7 +100,10 @@ class Recorder(QObject):
     def stop(self):
         if self.state == "recording":
             self.change("stopping")
-            self.proc.terminate()
+            if sys.platform == "win32":
+                self.proc.write(b"q")
+            else:
+                self.proc.terminate()
             QTimer.singleShot(1800, self.force_stop)
 
     def force_stop(self):
