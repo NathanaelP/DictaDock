@@ -57,3 +57,10 @@ with tempfile.TemporaryDirectory() as temp:
     result = json.loads(worker.stdout)["result"]
     print("Synthetic speech:", result)
     assert "offline voice keyboard" in result.lower()
+
+    import engine
+    assert engine.load(engine.TINY).languages == engine.TINY_LANGS
+    pcm.write_bytes(gzip.decompress(Path(__file__).with_name("tiny.pcm.gz").read_bytes()))
+    text = engine.TinyASR(engine.TINY, check=False).run(pcm, "en")
+    print("TinyASR synthetic speech:", text)
+    assert "keyboard" in text.lower()

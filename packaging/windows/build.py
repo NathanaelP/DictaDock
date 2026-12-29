@@ -6,6 +6,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import runpy
 import tempfile
 import xml.etree.ElementTree as ET
 from zipfile import ZipFile, ZIP_DEFLATED
@@ -86,6 +87,7 @@ def build():
         for name in ("main.py", "engine.py", "recorder.py", "windows_desktop.py",
                      "windows_audio.py", "icon.svg", "languages.txt"):
             shutil.copyfile(ROOT/"app"/name, app/name)
+        runpy.run_path(str(HERE.parent/"tinyasr_build.py"))["install"](app)
         for notice in [ROOT/"LICENSE", ROOT/"THIRD_PARTY.md", *HERE.parent.glob("*.txt")]:
             shutil.copy(notice, bundle)
         shutil.copy(HERE/"README.txt", bundle)

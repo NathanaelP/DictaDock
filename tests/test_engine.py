@@ -1,4 +1,5 @@
 """Audio splitting and import rules. No speech model is loaded here."""
+import gzip
 import io
 from pathlib import Path
 import tempfile
@@ -88,6 +89,51 @@ class Import(unittest.TestCase):
         (snapshot / "model.bin").symlink_to("../../blobs/missing")
         with self.assertRaisesRegex(ValueError, "models--"):
             engine.import_model(snapshot)
+
+    def test_bad_pack_and_missing_files_explain_recovery(self):
+        for name, data, why in [("bad.tzf", b"TZF", "TinyASR"),
+                                ("bad.tzf.gz", b"not gzip", "gzip"),
+                                ("lid.tzf", b"LID1", "TinyASR"),
+                                ("other.gguf", b"gguf", "Unsupported format")]:
+            source = self.root/name
+            source.write_bytes(data)
+            with self.assertRaisesRegex(ValueError, why):
+                engine.import_model(source)
+        folder = self.root/"incomplete"
+        folder.mkdir()
+        (folder/"model.bin").write_bytes(b"half")
+        with self.assertRaisesRegex(ValueError, "config.json, tokenizer.json"):
+            engine.import_model(folder)
+        self.assertFalse(list(self.models.iterdir()))
+
+    def test_expansion_limit_and_crc(self):
+        pack = self.root/"big.tzf.gz"
+        pack.write_bytes(gzip.compress(b"TZF3" + bytes(1024)))
+        with mock.patch.object(engine, "TINY_LIMIT", 64):
+            with self.assertRaisesRegex(ValueError, "limit"):
+                engine.import_model(pack)
+        pack.write_bytes(pack.read_bytes()[:-6])
+        with self.assertRaisesRegex(ValueError, "gzip"):
+            engine.import_model(pack)
+        self.assertFalse(list(self.models.iterdir()))
+
+    @unittest.skipUnless(engine.TINY.is_dir(), "stage TinyASR with python3 packaging/tinyasr_build.py")
+    def test_private_raw_and_gzip_tinyasr_imports(self):
+        pack = self.root/"pack.tzf.gz"
+        original = engine.TINY/"model.tzf"
+        with original.open('rb') as src, gzip.open(pack, "wb", compresslevel=1) as dst:
+            import shutil
+            shutil.copyfileobj(src, dst)
+        for source in (pack, original):
+            key = engine.import_model(source)
+            copy = self.models/key
+            self.assertEqual(engine.load(copy).languages, engine.TINY_LANGS)
+            self.assertFalse((copy/"model.tzf").samefile(original))
+        bad = self.root/"partial.tzf"
+        bad.write_bytes(b"TZF3" + bytes(128))
+        with self.assertRaisesRegex(ValueError, "TinyASR"):
+            engine.import_model(bad)
+        self.assertEqual(len(list(self.models.iterdir())), 2)
 
     def test_rejected_imports_leave_nothing_behind(self):
         empty = self.root / "empty"

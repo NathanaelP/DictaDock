@@ -7,6 +7,8 @@ import shutil
 import subprocess
 import tempfile
 
+import tinyasr_build
+
 ROOT = Path(__file__).resolve().parents[1]
 CACHE = ROOT / ".build/cache"
 OUT = ROOT / "dist"
@@ -83,7 +85,7 @@ def export(work, tree):
             "--canonical-permissions", "--keep-metadata=xa.metadata", "--keep-metadata=xa.ref",
             "--tree=ref="+ref, "--tree=dir="+str(overlay), "--subject=DictaDock desktop icon")
         run("flatpak", "build-update-repo", "--no-update-appstream", work/"repo")
-    name = "DictaDock-0.1.1-x86_64.flatpak"
+    name = "DictaDock-0.1.3-x86_64.flatpak"
     run("flatpak", "build-bundle", "--runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo",
         work/"repo", work/name, APP, "stable")
     OUT.mkdir(exist_ok=True)
@@ -102,7 +104,8 @@ def build():
         shutil.copytree(site, files/"lib/python3.13/site-packages", copy_function=os.link)
         share = files/"share"
         app = share/"dictadock"
-        shutil.copytree(ROOT/"app", app, ignore=shutil.ignore_patterns("__pycache__", "base"))
+        shutil.copytree(ROOT/"app", app, ignore=shutil.ignore_patterns("__pycache__", "base", "tiny", "tinyasr", "silero.onnx", "*-LICENSE.txt"))
+        tinyasr_build.install(app)
         (app/"base").mkdir()
         for file in CACHE.glob("base-*"):
             (app/"base"/file.name[5:]).hardlink_to(file)

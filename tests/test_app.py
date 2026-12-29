@@ -181,6 +181,35 @@ class App(unittest.TestCase):
         self.window.update_languages()
         self.assertEqual(self.window.language.currentData(), "pt")
 
+    def test_included_tinyasr_selection_and_real_transcription(self):
+        import gzip
+        w = self.window
+        w.models.setCurrentIndex(w.models.findData("tiny"))
+        self.assertFalse(w.remove.isEnabled())
+        self.assertIn("TinyASR", w.info.text())
+        w.activate()
+        until(lambda: w.rec.state == "idle")
+        self.assertEqual(w.settings.value("model"), "tiny", w.feedback.text())
+        self.assertEqual(w.language.findData("auto"), -1)
+        self.assertGreaterEqual(w.language.findData("pt"), 0)
+        speech = Path(__file__).resolve().parents[1]/"packaging/windows/tiny.pcm.gz"
+        audio = root/"sample.pcm"
+        audio.write_bytes(gzip.decompress(speech.read_bytes()))
+        w.decode(str(audio))
+        until(lambda: w.rec.state == "idle", seconds=25)
+        self.assertIn("keyboard", w.output.toPlainText().lower())
+        self.assertFalse(audio.exists())
+
+    def test_failed_import_explains_error_and_preserves_selection(self):
+        w = self.window
+        bad = root/"invalid.tzf.gz"
+        bad.write_bytes(b"corrupt")
+        w.worker("import", bad)
+        until(lambda: w.rec.state == "idle")
+        self.assertIn("gzip", w.feedback.text())
+        self.assertEqual(w.settings.value("model", "base"), "base")
+        self.assertEqual(w.models.count(), 2)
+
     def test_unfinished_imports_are_cleared(self):
         (main.MODELS / "tmpabc").mkdir(parents=True)
         (main.MODELS / "keep").mkdir()

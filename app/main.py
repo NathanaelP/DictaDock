@@ -14,7 +14,7 @@ from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QMenu, QSystemTrayIcon, QPlainTextEdit, QFileDialog,
     QMessageBox, QProgressBar, QTabWidget, QFrame, QFormLayout, QSizePolicy,
 )
-from engine import MODELS, BASE
+from engine import MODELS, BASE, TINY, TINY_LANGS
 from recorder import Recorder, devices
 WINDOWS = sys.platform == "win32"
 if WINDOWS:
@@ -134,6 +134,7 @@ class Window(QMainWindow):
         self.job.finished.connect(self.done)
         self.job.errorOccurred.connect(self.job_error)
         self.job_kind = ""
+        self.rust_job = False
         self.recording_key = None
         self.audio_path = None
         self.pasting = False
@@ -204,7 +205,8 @@ class Window(QMainWindow):
         layout = self.page("Models")
         layout.addWidget(label("Speech models", "title"))
         self.models = QComboBox()
-        self.models.setAccessibleName("Selected speech model")
+        self.models.setAccessibleName("Speech model to test or select")
+        self.models.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
         self.models.currentIndexChanged.connect(self.model_info)
         layout.addWidget(self.models)
         self.info = label("")
@@ -213,14 +215,18 @@ class Window(QMainWindow):
         self.select = button("Select", self.activate, "primary")
         self.remove = button("Remove", self.remove_model)
         layout.addLayout(row(self.test, self.select, None, self.remove))
-        self.feedback = label("Whisper Base is included for offline use.", "status")
+        self.feedback = label("Whisper Base and TinyASR are ready offline.", "status")
         layout.addWidget(self.feedback)
         layout.addStretch()
-        layout.addWidget(label("Import a local model", "title"))
-        layout.addWidget(label("Choose a faster-whisper folder or a Needle Whistle speech file. DictaDock checks a private copy before adding it."))
-        self.folder = button("Whisper folder…", lambda: self.import_model(False))
-        self.file = button("Whistle .cact…", lambda: self.import_model(True))
-        layout.addLayout(row(self.folder, self.file))
+        layout.addWidget(label("Import a trusted local model", "title"))
+        layout.addWidget(label("TinyASR  •  One .tzf or .tzf.gz speech pack. Choose a language in Settings."))
+        layout.addWidget(label("faster-whisper  •  CTranslate2 folder with model.bin, config.json and tokenizer.json."))
+        layout.addWidget(label("Needle Whistle  •  A .cact file containing speech recognition."))
+        layout.addWidget(label("Unsupported: .gguf, .pt, .safetensors, standalone ONNX, ZIP and translation-only models."))
+        self.tiny = button("TinyASR pack…", lambda: self.import_model("tiny"))
+        self.folder = button("Whisper folder…", lambda: self.import_model("folder"))
+        self.file = button("Whistle file…", lambda: self.import_model("whistle"))
+        layout.addLayout(row(self.tiny, self.folder, self.file))
 
     def settings_page(self):
         layout = self.page("Settings")
@@ -329,10 +335,16 @@ class Window(QMainWindow):
         self.models.clear()
         self.models.addItem("Whisper Base   ·   Included", "base")
         self.details = {"base": ("Whisper Base", (ROOT / "languages.txt").read_text().split())}
+        self.models.addItem("TinyASR   ·   Included", "tiny")
+        self.details["tiny"] = ("TinyASR", TINY_LANGS)
         for folder in sorted(MODELS.glob("*/info.json")):
             try:
                 data = json.loads(folder.read_text())
                 key = folder.parent.name
+                if (key in ("base", "tiny") or not isinstance(data["name"], str)
+                        or not isinstance(data["languages"], list) or not data["languages"]
+                        or not all(isinstance(code, str) and code for code in data["languages"])):
+                    continue
                 self.details[key] = data["name"], data["languages"]
                 self.models.addItem(data["name"], key)
             except (KeyError, OSError, ValueError):
@@ -344,30 +356,43 @@ class Window(QMainWindow):
 
     def model_dir(self, key=None):
         key = key or self.models.currentData()
+        if key == "tiny":
+            return TINY
         return BASE if key == "base" else MODELS / key
+
+    def is_tiny(self, key):
+        return key == "tiny" or (self.model_dir(key)/"model.tzf").is_file()
 
     def model_info(self):
         key = self.models.currentData()
         directory = self.model_dir()
-        size = sum(f.stat().st_size for f in directory.iterdir() if f.is_file())
+        try:
+            size = sum(f.stat().st_size for f in directory.iterdir() if f.is_file())
+        except OSError:
+            size = 0
         langs = self.details[key][1]
         engine = "Needle Whistle" if (directory / "whistle.cact").exists() else "faster-whisper"
-        summary = ", ".join(langs) if len(langs) < 12 else f"{len(langs)} languages including English and Portuguese"
+        if self.is_tiny(key):
+            engine = "TinyASR"
+        summary = ", ".join(map(language_label, langs)) if len(langs) < 9 else f"{len(langs)} languages"
         active = self.settings.value("model", "base") == key
         self.info.setText(f"{engine}   •   {size/1048576:.1f} MiB   •   {summary}")
         self.select.setEnabled(not active)
         self.select.setText("Selected" if active else "Select")
-        self.remove.setEnabled(key != "base")
+        self.remove.setEnabled(key not in ("base", "tiny"))
+        self.feedback.setText("Selected for dictation." if active else
+                              "Select runs an offline test before switching models.")
         self.tested = None
 
     def activate(self):
         if self.tested != self.models.currentData():
             self.worker("select", self.model_dir())
             return
-        self.settings.setValue("model", self.tested)
+        selected = self.tested
+        self.settings.setValue("model", selected)
         self.update_languages()
         self.model_info()
-        self.feedback.setText("Active model updated.")
+        self.feedback.setText(f"Now using {self.details[selected][0]} · {self.language.currentText()}.")
 
     def update_languages(self):
         key = self.settings.value("model", "base")
@@ -378,7 +403,7 @@ class Window(QMainWindow):
         self.language.clear()
         items = list(dict.fromkeys(["en", "pt", "auto"] + sorted(languages, key=language_label)))
         for item in items:
-            if item in languages or item == "auto":
+            if item in languages or (item == "auto" and not self.is_tiny(key)):
                 self.language.addItem(language_label(item), item)
         self.language.setCurrentIndex(max(0, self.language.findData(self.settings.value("lang", "en"))))
         self.show_current()
@@ -393,17 +418,18 @@ class Window(QMainWindow):
         key = self.settings.value("model", "base")
         self.current.setText(f"{self.details[key][0]}   •   {self.language.currentText()}   •   {self.mic.currentText() or 'System default'}")
 
-    def import_model(self, file):
-        if file:
-            path = QFileDialog.getOpenFileName(self, "Import Whistle", "", "Whistle (*.cact)")[0]
-        else:
+    def import_model(self, kind):
+        if kind == "folder":
             path = QFileDialog.getExistingDirectory(self, "Import faster-whisper")
+        else:
+            pattern = "TinyASR (*.tzf *.tzf.gz)" if kind == "tiny" else "Whistle (*.cact)"
+            path = QFileDialog.getOpenFileName(self, "Import speech model", "", pattern + ";;All files (*)")[0]
         if path:
             self.worker("import", path)
 
     def remove_model(self):
         key = self.models.currentData()
-        if key == "base" or QMessageBox.question(self, "Remove model", "Remove this imported copy?") != QMessageBox.Yes:
+        if key in ("base", "tiny") or QMessageBox.question(self, "Remove model", "Remove this imported copy?") != QMessageBox.Yes:
             return
         if self.settings.value("model") == key:
             self.settings.setValue("model", "base")
@@ -596,6 +622,7 @@ class Window(QMainWindow):
 
     def worker(self, action, path, *args):
         self.job_kind = action
+        self.tested = None
         if action == "transcribe":
             self.rec.change("transcribing")
         else:
@@ -603,7 +630,14 @@ class Window(QMainWindow):
             self.feedback.setText("Checking model locally…")
         cmd = "test" if action == "select" else action
         executable = str(Path(sys.executable).with_name("python.exe")) if WINDOWS else sys.executable
-        self.job.start(executable, [str(ROOT/"engine.py"), cmd, str(path), *args])
+        # Start Rust directly so Cancel terminates inference, including on Windows.
+        self.rust_job = action == "transcribe" and self.is_tiny(self.settings.value("model", "base"))
+        if self.rust_job:
+            from engine import TinyASR
+            binary, *files = TinyASR(path, check=False).command
+            self.job.start(str(binary), [str(f) for f in files + list(args)])
+        else:
+            self.job.start(executable, [str(ROOT/"engine.py"), cmd, str(path), *args])
 
     def cleanup(self):
         if self.audio_path:
@@ -622,18 +656,31 @@ class Window(QMainWindow):
             self.job.readAllStandardOutput()
             return
         try:
-            result = json.loads(bytes(self.job.readAllStandardOutput()))
+            output = bytes(self.job.readAllStandardOutput())
+            stderr = bytes(self.job.readAllStandardError()) if self.job.isOpen() else b""
+            if self.rust_job:
+                if code:
+                    raise ValueError(stderr.decode(errors='replace').strip() if code == 1 and stderr else
+                                     "TinyASR stopped. Check available memory or switch to Whisper Base.")
+                result = {"result": output.decode("utf-8").strip()}
+            else:
+                result = json.loads(output)
             if code or "error" in result:
                 raise ValueError(result.get("error", "Model failed. Try Whisper Base."))
             data = result["result"]
         except (KeyError, ValueError) as exc:
-            self.problem(str(exc) if not isinstance(exc, json.JSONDecodeError)
-                         else "Model process stopped unexpectedly. Try Whisper Base.")
+            if isinstance(exc, json.JSONDecodeError):
+                message = ("Transcription stopped. Try Whisper Base or a shorter recording."
+                           if action == "transcribe" else
+                           "Model validation stopped. Check for a damaged download or low memory.")
+            else:
+                message = str(exc)
+            self.problem(message)
             return
         if action == "import":
             self.load_models(data)
             self.tested = data
-            self.feedback.setText("Validated. Choose Select to use this model.")
+            self.feedback.setText("Offline test passed. Choose Select to start using this copy.")
         elif action in ("test", "select"):
             self.tested = self.models.currentData()
             if action == "select":
@@ -641,7 +688,8 @@ class Window(QMainWindow):
             else:
                 self.feedback.setText("Model loaded and passed the offline audio test.")
         elif not data:
-            self.problem("No speech detected.")
+            self.problem("No speech detected. Check the microphone, speak clearly and try again. "
+                         "If TinyASR misses your voice, try Whisper Base.")
         else:
             self.output.setPlainText(data)
             if self.enabled_paste and not self.isActiveWindow() and not QApplication.activeModalWidget():

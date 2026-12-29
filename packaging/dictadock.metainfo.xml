@@ -14,6 +14,7 @@
   <categories><category>Utility</category><category>Accessibility</category></categories>
   <provides><binary>dictadock</binary></provides>
   <content_rating type="oars-1.1"/>
-  <releases><release version="0.1.1" date="2026-12-27"><description><p>Set up automatic paste directly from Dictation. Send recordings from the tray and window to an editor and see when clipboard transfer fails.</p></description></release>
+  <releases><release version="0.1.3" date="2026-12-29"><description><p>Dictate offline with TinyASR and validate local speech packs before switching.</p></description></release>
+    <release version="0.1.1" date="2026-12-27"><description><p>Set up automatic paste directly from Dictation. Send recordings from the tray and window to an editor and see when clipboard transfer fails.</p></description></release>
     <release version="0.1.0" date="2026-12-26"/></releases>
 </component>

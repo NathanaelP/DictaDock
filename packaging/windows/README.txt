@@ -7,7 +7,9 @@ In Settings, change shortcuts, choose a microphone or enable Hold to talk
 previous plain text if the clipboard is still owned by DictaDock.
 Close hides the window. Use the tray menu to quit before moving the folder.
 
-Whisper Base runs locally. Imported models live in %LOCALAPPDATA%\DictaDock\models.
+Whisper Base and TinyASR run offline. Choose Models > TinyASR > Select and
+choose your language in Settings. TinyASR accepts .tzf and .tzf.gz speech packs.
+Imported models live in %LOCALAPPDATA%\DictaDock\models.
 Allow microphone access for desktop apps in Windows privacy settings.
 If the runtime is missing, install https://aka.ms/vs/17/release/vc_redist.x64.exe
 Project and source: https://github.com/NathanaelP/DictaDock

@@ -8,3 +8,8 @@ __pycache__/
 *.cact
 *.bin
 *.flatpak
+app/tiny/
+app/tinyasr
+app/silero.onnx
+app/TinyASR-LICENSE.txt
+app/Silero-LICENSE.txt
